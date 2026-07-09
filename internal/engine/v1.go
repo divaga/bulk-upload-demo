@@ -277,7 +277,7 @@ func processDistrictRowV1(db *sql.DB, cache map[groupKey]int64, row xlsxparse.Di
 	// city -> district uses rate_destination; district -> city uses rate_origin
 	directions := []struct {
 		origin, destination string
-		rateValue            float64
+		rateValue           float64
 	}{
 		{cityCode, row.DistrictCode, row.RateDestination},
 		{row.DistrictCode, cityCode, row.RateOrigin},

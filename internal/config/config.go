@@ -11,16 +11,17 @@ import (
 )
 
 type Config struct {
-	Host          string
-	Port          int
-	User          string
-	Password      string
-	DatabaseV1    string
-	DatabaseV2    string
-	SSLVerify     bool
-	SSLCA         string // optional path to a custom CA bundle
-	WebPort       string
+	Host           string
+	Port           int
+	User           string
+	Password       string
+	DatabaseV1     string
+	DatabaseV2     string
+	SSLVerify      bool
+	SSLCA          string // optional path to a custom CA bundle
+	WebPort        string
 	DefaultWorkers int
+	AuthPassphrase string // if empty, the web UI runs without authentication
 }
 
 func Load() (*Config, error) {
@@ -92,6 +93,7 @@ func Load() (*Config, error) {
 		SSLCA:          os.Getenv("TIDB_SSL_CA"),
 		WebPort:        webPort,
 		DefaultWorkers: workers,
+		AuthPassphrase: os.Getenv("AUTH_PASSPHRASE"),
 	}, nil
 }
 

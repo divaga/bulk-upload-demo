@@ -1,0 +1,19 @@
+[Unit]
+Description=Bulk Upload Retail Rate (Go)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+# Adjust to wherever you cloned the repo on the instance.
+WorkingDirectory=/home/ubuntu/bulk-upload-demo
+ExecStart=/home/ubuntu/bulk-upload-demo/bulkupload-server
+# The app loads .env itself from WorkingDirectory (godotenv) -- no
+# EnvironmentFile= needed here as long as .env lives next to the binary.
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

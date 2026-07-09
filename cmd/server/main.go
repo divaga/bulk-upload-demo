@@ -43,7 +43,10 @@ func main() {
 
 	statsPath := filepath.Join(".", fmt.Sprintf("execution_stats_%s.jsonl", "go"))
 	registry := jobs.NewRegistry(statsPath)
-	srv := webui.New(cfg, registry)
+	srv, err := webui.New(cfg, registry)
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	addr := ":" + cfg.WebPort
 	log.Printf("listening on http://localhost%s", addr)

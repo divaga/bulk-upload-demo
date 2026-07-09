@@ -5,9 +5,7 @@ Cloud: upload a `.xlsx` file, pick the sequential (v1) or optimized/parallel
 (v2) engine, watch live progress, and see the final result with a phase
 timeline and duration in the browser.
 
-Same TiDB Cloud schema and table names as the production system
-(`schema_horde_prd.sql`) — the two engines are two processing strategies for
-the same data model, not two different designs:
+The two engines are two processing strategies for the same data model, not two different designs:
 
 - **v1 (sequential)** — one row at a time: SELECT to validate, INSERT the
   detail row, repeat. Simple, but every round trip pays full network
@@ -142,6 +140,110 @@ go run ./cmd/genxlsx --districts-per-city 50000 --out sample_data/bulk_upload_10
   separate deployment; each engine's database name is still kept separate
   (`TIDB_DATABASE` / `TIDB_DATABASE_V2`) so both can be seeded and run
   against the same cluster without colliding.
+
+## Deploying to EC2
+
+If your TiDB Cloud cluster uses a PrivateLink endpoint, it only resolves
+from inside that VPC — deploy on an EC2 instance that already has network
+access to it (e.g. the same instance used for earlier testing), rather than
+trying to reach it from elsewhere.
+
+**1. Get the code onto the instance.** This repo is on GitHub, so just clone it:
+
+```bash
+ssh ubuntu@<your-ec2-host>
+git clone https://github.com/divaga/bulk-upload-demo.git
+cd bulk-upload-demo
+```
+
+**2. Install Go, if it isn't already there:**
+
+```bash
+uname -m   # confirm architecture (x86_64 or aarch64)
+curl -LO https://go.dev/dl/go1.22.6.linux-amd64.tar.gz   # use -arm64 if aarch64
+sudo tar -C /usr/local -xzf go1.22.6.linux-amd64.tar.gz
+echo 'export PATH=$PATH:/usr/local/go/bin' >> ~/.bashrc && source ~/.bashrc
+go version
+```
+
+**3. Build and configure:**
+
+```bash
+go build -o bulkupload-server ./cmd/server
+cp .env.example .env
+nano .env   # fill in real TIDB_HOST / TIDB_USER / TIDB_PASSWORD, etc.
+```
+
+**4. Test it runs and connects**, before wiring up anything permanent:
+
+```bash
+./bulkupload-server
+# Ctrl+C once you've confirmed "listening on http://localhost:8080" and
+# the Database setup panel loads without a connection error
+```
+
+**5. Run it as a systemd service** — this matters more here than it did for
+the old CLI scripts: a plain foreground process (or even `tmux`) still dies
+if the instance reboots, and you don't want to babysit an SSH session for a
+server that's meant to stay up. `deploy/bulkupload.service` is a ready
+template:
+
+```bash
+sudo cp deploy/bulkupload.service /etc/systemd/system/
+sudo nano /etc/systemd/system/bulkupload.service   # fix User/WorkingDirectory/ExecStart paths if you cloned elsewhere
+sudo systemctl daemon-reload
+sudo systemctl enable --now bulkupload
+sudo systemctl status bulkupload
+journalctl -u bulkupload -f   # tail logs
+```
+
+Note that an in-progress upload job already survives a dropped SSH session
+or closed browser tab on its own — the engine runs in a goroutine inside
+the server process, not tied to your HTTP connection, so you can reconnect
+later and poll `/api/jobs/{id}` (or check the history table) to see it
+finish. systemd is what keeps the *server process itself* alive across
+reboots/crashes; it isn't a workaround for a specific job.
+
+**6. Set `AUTH_PASSPHRASE` in `.env`.** Without it, the server logs a startup
+warning and runs with no gate at all — anyone who can reach the port can
+upload files, and the "Initialize / reset database" button drops and
+recreates tables. With it set, every page and API call requires a signed
+session cookie obtained by submitting that passphrase at `/login` (see
+[Authentication](#authentication) below). This is a single shared secret,
+not a hardened multi-user login system — pair it with one of the network
+restrictions below, don't rely on it alone:
+
+- **SSH tunnel (recommended, no security group changes):**
+  ```bash
+  ssh -L 8080:localhost:8080 ubuntu@<your-ec2-host>
+  ```
+  then open `http://localhost:8080` on your own machine. Nothing needs to
+  listen on a public interface at all.
+- **Security group rule scoped to your IP only**, if you need to share it
+  with a few teammates: allow inbound TCP on `WEB_PORT` (default 8080) from
+  your specific IP(s)/CIDR — never `0.0.0.0/0`.
+
+## Authentication
+
+Set `AUTH_PASSPHRASE` in `.env` to require it; leave it unset to run without
+auth (a warning is logged on startup either way, so it's obvious from the
+logs which mode you're in).
+
+- One shared passphrase, no usernames or per-user accounts.
+- On success, the browser gets an `HttpOnly` session cookie, a
+  self-verifying `<expiry>.<hmac-sha256>` token signed with a random secret
+  generated fresh each time the process starts — so restarting the server
+  invalidates every existing session (nothing to clean up, no session
+  store to run).
+- Passphrase comparison is done over fixed-size SHA-256 digests via
+  `crypto/subtle.ConstantTimeCompare`, so it doesn't leak the passphrase's
+  length or content through timing.
+- Sessions last 24 hours; the header's **Log out** button clears the cookie
+  immediately.
+- The cookie is not marked `Secure`, since this tool is meant to be reached
+  over an SSH tunnel or a locked-down security group on plain HTTP (per
+  above). If you put it behind TLS (e.g. an nginx reverse proxy or ALB),
+  add `Secure: true` in `internal/webui/auth.go`'s `setCookie`.
 
 ## Troubleshooting
 

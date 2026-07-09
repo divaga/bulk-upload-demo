@@ -29,6 +29,7 @@ var indexHTML []byte
 type Server struct {
 	cfg      *config.Config
 	registry *jobs.Registry
+	auth     *auth
 
 	dbMu sync.Mutex
 	dbs  map[string]*sql.DB // "v1" | "v2" -> pool
@@ -36,18 +37,31 @@ type Server struct {
 	jobSeq atomic.Int64
 }
 
-func New(cfg *config.Config, registry *jobs.Registry) *Server {
-	return &Server{cfg: cfg, registry: registry, dbs: map[string]*sql.DB{}}
+func New(cfg *config.Config, registry *jobs.Registry) (*Server, error) {
+	a, err := newAuth(cfg.AuthPassphrase)
+	if err != nil {
+		return nil, fmt.Errorf("initializing auth: %w", err)
+	}
+	if !a.enabled() {
+		log.Println("WARNING: AUTH_PASSPHRASE is not set -- the web UI is running without authentication")
+	}
+	return &Server{cfg: cfg, registry: registry, auth: a, dbs: map[string]*sql.DB{}}, nil
 }
 
 func (s *Server) Routes() http.Handler {
+	protected := http.NewServeMux()
+	protected.HandleFunc("GET /", s.handleIndex)
+	protected.HandleFunc("GET /api/setup/status", s.handleSetupStatus)
+	protected.HandleFunc("POST /api/setup", s.handleSetup)
+	protected.HandleFunc("POST /api/upload", s.handleUpload)
+	protected.HandleFunc("GET /api/jobs", s.handleListJobs)
+	protected.HandleFunc("GET /api/jobs/{id}", s.handleGetJob)
+
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /", s.handleIndex)
-	mux.HandleFunc("GET /api/setup/status", s.handleSetupStatus)
-	mux.HandleFunc("POST /api/setup", s.handleSetup)
-	mux.HandleFunc("POST /api/upload", s.handleUpload)
-	mux.HandleFunc("GET /api/jobs", s.handleListJobs)
-	mux.HandleFunc("GET /api/jobs/{id}", s.handleGetJob)
+	mux.HandleFunc("GET /login", s.auth.handleLoginPage)
+	mux.HandleFunc("POST /login", s.auth.handleLoginSubmit)
+	mux.HandleFunc("POST /logout", s.auth.handleLogout)
+	mux.Handle("/", s.auth.middleware(protected))
 	return mux
 }
 
@@ -162,12 +176,12 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"database":           database,
-		"cities":             result.Cities,
-		"districts":          result.Districts,
-		"demo_districts":     result.DemoDistricts,
+		"database":            database,
+		"cities":              result.Cities,
+		"districts":           result.Districts,
+		"demo_districts":      result.DemoDistricts,
 		"load_test_districts": result.LoadTest,
-		"csv_rows_at_4_tier": result.CSVRowsAt4Tier,
+		"csv_rows_at_4_tier":  result.CSVRowsAt4Tier,
 	})
 }
 
