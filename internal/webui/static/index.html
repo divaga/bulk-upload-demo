@@ -1,0 +1,471 @@
+<title>Bulk Upload Retail Rate — TiDB Cloud Demo</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --surface-1:      #fcfcfb;
+    --surface-2:      #f9f9f7;
+    --text-primary:   #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted:     #898781;
+    --gridline:       #e1e0d9;
+    --border:         rgba(11,11,11,0.10);
+    --series-1:       #2a78d6; /* blue     - phase 1 / progress fill */
+    --series-2:       #1baf7a; /* aqua     - phase 2 */
+    --series-3:       #eda100; /* yellow   - phase 3 */
+    --series-1-light: #cde2fb; /* track for the meter */
+    --good:           #0ca30c;
+    --warning:        #fab219;
+    --critical:       #d03b3b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --surface-1:      #1a1a19;
+      --surface-2:      #0d0d0d;
+      --text-primary:   #ffffff;
+      --text-secondary: #c3c2b7;
+      --text-muted:     #898781;
+      --gridline:       #2c2c2a;
+      --border:         rgba(255,255,255,0.10);
+      --series-1:       #3987e5;
+      --series-2:       #199e70;
+      --series-3:       #c98500;
+      --series-1-light: #184f95;
+      --good:           #0ca30c;
+      --warning:        #fab219;
+      --critical:       #e66767;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: var(--surface-2);
+    color: var(--text-primary);
+  }
+  .page { max-width: 960px; margin: 0 auto; padding: 32px 20px 80px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .subtitle { color: var(--text-secondary); font-size: 14px; margin: 0 0 28px; }
+
+  .card {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px;
+    margin-bottom: 20px;
+  }
+  .card h2 { font-size: 15px; margin: 0 0 14px; }
+  .card h2 .hint { font-weight: 400; color: var(--text-muted); font-size: 12px; }
+
+  .row { display: flex; gap: 16px; flex-wrap: wrap; }
+  .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; flex: 1; min-width: 160px; }
+  .field label { font-size: 12px; color: var(--text-secondary); }
+  input[type=text], input[type=number], input[type=file], select {
+    font: inherit; font-size: 14px;
+    padding: 7px 9px;
+    border: 1px solid var(--gridline);
+    border-radius: 6px;
+    background: var(--surface-1);
+    color: var(--text-primary);
+  }
+  .radio-group { display: flex; gap: 14px; align-items: center; }
+  .radio-group label { display: flex; align-items: center; gap: 5px; font-size: 13px; cursor: pointer; }
+
+  button {
+    font: inherit; font-size: 13px; font-weight: 600;
+    padding: 8px 16px;
+    border: none; border-radius: 6px;
+    background: var(--series-1); color: white;
+    cursor: pointer;
+  }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  button.secondary { background: transparent; color: var(--series-1); border: 1px solid var(--series-1); }
+
+  details summary { cursor: pointer; font-size: 13px; color: var(--text-secondary); margin: 4px 0 12px; }
+
+  .status-line { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .dot.ready { background: var(--good); }
+  .dot.notready { background: var(--critical); }
+
+  /* status badge */
+  .badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .badge.queued, .badge.running { background: color-mix(in srgb, var(--series-1) 16%, transparent); color: var(--series-1); }
+  .badge.success { background: color-mix(in srgb, var(--good) 16%, transparent); color: var(--good); }
+  .badge.success_with_errors { background: color-mix(in srgb, var(--warning) 22%, transparent); color: #8a5a00; }
+  .badge.failed { background: color-mix(in srgb, var(--critical) 16%, transparent); color: var(--critical); }
+  @media (prefers-color-scheme: dark) {
+    .badge.success_with_errors { color: var(--warning); }
+  }
+
+  /* meter */
+  .meter-track { height: 10px; border-radius: 5px; background: var(--series-1-light); overflow: hidden; }
+  .meter-fill { height: 100%; background: var(--series-1); transition: width 0.3s ease; }
+  .meter-fill.success { background: var(--good); }
+  .meter-fill.success_with_errors { background: var(--warning); }
+  .meter-fill.failed { background: var(--critical); }
+  .meter-caption { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-secondary); margin-top: 6px; font-variant-numeric: tabular-nums; }
+
+  /* timeline (gantt-style) */
+  .timeline-bar { display: flex; height: 28px; border-radius: 6px; overflow: hidden; border: 1px solid var(--border); }
+  .timeline-seg { display: flex; align-items: center; justify-content: center; font-size: 11px; color: white; white-space: nowrap; overflow: hidden; min-width: 2px; }
+  .timeline-seg.running { animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.6; } }
+  .timeline-legend { display: flex; gap: 16px; margin-top: 10px; flex-wrap: wrap; }
+  .timeline-legend-item { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .legend-swatch { width: 10px; height: 10px; border-radius: 2px; }
+
+  .hero { font-size: 32px; font-weight: 700; }
+  .hero-label { font-size: 12px; color: var(--text-muted); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--gridline); }
+  th { color: var(--text-muted); font-weight: 600; font-size: 11px; text-transform: uppercase; }
+  td.num { font-variant-numeric: tabular-nums; text-align: right; }
+
+  .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-top: 16px; }
+  .stat-tile { background: var(--surface-2); border-radius: 8px; padding: 12px; }
+  .stat-tile .value { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .stat-tile .label { font-size: 11px; color: var(--text-muted); }
+
+  .error-list { max-height: 220px; overflow-y: auto; }
+  .history-row { cursor: pointer; }
+  .history-row:hover { background: var(--surface-2); }
+  .empty { color: var(--text-muted); font-size: 13px; }
+</style>
+
+<div class="page">
+  <h1>Bulk Upload Retail Rate</h1>
+  <p class="subtitle">v1 (sequential) vs v2 (optimized) demo, running against TiDB Cloud.</p>
+
+  <div class="card">
+    <h2>1. Database setup <span class="hint">run once per engine before uploading</span></h2>
+    <div class="row">
+      <div class="field">
+        <label>Engine</label>
+        <div class="radio-group">
+          <label><input type="radio" name="setup-engine" value="v1" checked> v1 sequential</label>
+          <label><input type="radio" name="setup-engine" value="v2"> v2 optimized</label>
+        </div>
+      </div>
+      <div class="field">
+        <label>Load-test districts per city</label>
+        <input type="number" id="districts-per-city" value="500" min="1">
+      </div>
+      <div class="field" style="justify-content:flex-end">
+        <button id="setup-btn">Initialize / reset database</button>
+      </div>
+    </div>
+    <div class="status-line" id="setup-status">
+      <span class="dot notready"></span> <span>checking...</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>2. Upload &amp; run</h2>
+    <form id="upload-form">
+      <div class="row">
+        <div class="field">
+          <label>Engine</label>
+          <div class="radio-group">
+            <label><input type="radio" name="engine" value="v1" checked> v1 sequential</label>
+            <label><input type="radio" name="engine" value="v2"> v2 optimized</label>
+          </div>
+        </div>
+        <div class="field">
+          <label>Version name (must be unique)</label>
+          <input type="text" name="version_name" placeholder="e.g. 01 Juli 2026" required>
+        </div>
+      </div>
+      <div class="row">
+        <div class="field">
+          <label>XLSX file (city_rate / district_rate sheets)</label>
+          <input type="file" name="file" accept=".xlsx" required>
+        </div>
+        <div class="field" id="workers-field">
+          <label>Workers (v2 only)</label>
+          <input type="number" name="workers" value="16" min="1">
+        </div>
+      </div>
+      <details>
+        <summary>Advanced options</summary>
+        <div class="row">
+          <div class="field"><label>Activity name</label><input type="text" name="activity_name" placeholder="Base Rate Upload"></div>
+          <div class="field"><label>Archive type</label><input type="text" name="archive_type" placeholder="retail-rate"></div>
+        </div>
+        <div class="row">
+          <div class="field"><label>Start date</label><input type="text" name="start_date" placeholder="YYYY-MM-DD HH:MM:SS"></div>
+          <div class="field"><label>End date</label><input type="text" name="end_date" placeholder="YYYY-MM-DD HH:MM:SS"></div>
+          <div class="field"><label>Account ID</label><input type="number" name="account_id" value="1"></div>
+        </div>
+      </details>
+      <button type="submit" id="submit-btn">Start upload</button>
+    </form>
+  </div>
+
+  <div class="card" id="progress-card" style="display:none">
+    <h2>3. Progress &amp; result</h2>
+    <div class="row" style="align-items:center; justify-content:space-between">
+      <span class="badge" id="status-badge"></span>
+      <span class="hero-label" id="job-id-label"></span>
+    </div>
+
+    <div style="margin-top:16px">
+      <div class="meter-track"><div class="meter-fill" id="meter-fill" style="width:0%"></div></div>
+      <div class="meter-caption">
+        <span id="meter-caption-left">0 / 0 rows</span>
+        <span id="meter-caption-right">0%</span>
+      </div>
+    </div>
+
+    <div style="margin-top:20px">
+      <div class="timeline-bar" id="timeline-bar"></div>
+      <div class="timeline-legend" id="timeline-legend"></div>
+    </div>
+
+    <div class="row" style="margin-top:20px; align-items:baseline">
+      <div>
+        <div class="hero" id="hero-duration">—</div>
+        <div class="hero-label">total duration</div>
+      </div>
+      <div style="margin-left:32px">
+        <div class="hero" id="hero-throughput" style="font-size:20px">—</div>
+        <div class="hero-label">rows / sec</div>
+      </div>
+    </div>
+
+    <div class="stat-grid" id="counts-grid"></div>
+
+    <div id="errors-section" style="margin-top:16px; display:none">
+      <h2 style="margin-bottom:8px">Errors <span class="hint" id="error-count-hint"></span></h2>
+      <div class="error-list">
+        <table><thead><tr><th>Sheet</th><th>Row/Group</th><th>Error</th></tr></thead><tbody id="errors-body"></tbody></table>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Run history</h2>
+    <table>
+      <thead><tr><th>Engine</th><th>Version</th><th>Status</th><th class="num">Rows</th><th class="num">Duration</th><th class="num">Rows/sec</th></tr></thead>
+      <tbody id="history-body"></tbody>
+    </table>
+    <p class="empty" id="history-empty" style="display:none">No runs yet.</p>
+  </div>
+</div>
+
+<script>
+const STATUS_LABEL = {
+  queued: 'Queued', running: 'Running', success: 'Success',
+  success_with_errors: 'Success (with errors)', failed: 'Failed',
+};
+const PHASE_COLORS = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)'];
+
+let pollTimer = null;
+
+function fmtDuration(sec) {
+  if (sec == null) return '—';
+  if (sec < 60) return sec.toFixed(1) + 's';
+  const m = Math.floor(sec / 60), s = Math.round(sec % 60);
+  return `${m}m ${s}s`;
+}
+
+async function refreshSetupStatus() {
+  const eng = document.querySelector('input[name=setup-engine]:checked').value;
+  const res = await fetch(`/api/setup/status?engine=${eng}`);
+  const data = await res.json();
+  const el = document.getElementById('setup-status');
+  if (data.ready) {
+    el.innerHTML = `<span class="dot ready"></span> <span><b>${data.database}</b> ready — ${data.cities} cities, ${data.districts} districts</span>`;
+  } else {
+    el.innerHTML = `<span class="dot notready"></span> <span>${data.reason || 'not set up yet'}</span>`;
+  }
+}
+
+document.querySelectorAll('input[name=setup-engine]').forEach(r => r.addEventListener('change', refreshSetupStatus));
+
+document.getElementById('setup-btn').addEventListener('click', async () => {
+  const btn = document.getElementById('setup-btn');
+  const eng = document.querySelector('input[name=setup-engine]:checked').value;
+  const districtsPerCity = parseInt(document.getElementById('districts-per-city').value, 10) || 500;
+  btn.disabled = true;
+  btn.textContent = 'Working...';
+  try {
+    const res = await fetch('/api/setup', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({engine: eng, districts_per_city: districtsPerCity}),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'setup failed');
+  } catch (e) {
+    alert('Setup failed: ' + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Initialize / reset database';
+    refreshSetupStatus();
+  }
+});
+
+function syncWorkersField() {
+  const isV2 = document.querySelector('input[name=engine]:checked').value === 'v2';
+  document.getElementById('workers-field').style.display = isV2 ? '' : 'none';
+}
+document.querySelectorAll('input[name=engine]').forEach(r => r.addEventListener('change', syncWorkersField));
+syncWorkersField();
+
+document.getElementById('upload-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const submitBtn = document.getElementById('submit-btn');
+  submitBtn.disabled = true;
+  submitBtn.textContent = 'Uploading...';
+  try {
+    const form = new FormData(e.target);
+    const res = await fetch('/api/upload', {method: 'POST', body: form});
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'upload failed');
+    document.getElementById('progress-card').style.display = '';
+    document.getElementById('progress-card').scrollIntoView({behavior: 'smooth'});
+    startPolling(data.job_id);
+  } catch (err) {
+    alert('Upload failed: ' + err.message);
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Start upload';
+  }
+});
+
+function startPolling(jobId) {
+  if (pollTimer) clearInterval(pollTimer);
+  document.getElementById('job-id-label').textContent = jobId;
+  const tick = async () => {
+    const res = await fetch(`/api/jobs/${jobId}`);
+    if (!res.ok) return;
+    const snap = await res.json();
+    renderJob(snap);
+    if (['success', 'failed', 'success_with_errors'].includes(snap.status)) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+      loadHistory();
+    }
+  };
+  tick();
+  pollTimer = setInterval(tick, 1000);
+}
+
+function renderJob(snap) {
+  const badge = document.getElementById('status-badge');
+  badge.className = 'badge ' + snap.status;
+  badge.textContent = STATUS_LABEL[snap.status] || snap.status;
+
+  const pct = snap.total_data ? Math.min(100, (snap.total_data_processed / snap.total_data) * 100) : 0;
+  const fill = document.getElementById('meter-fill');
+  fill.style.width = pct.toFixed(1) + '%';
+  fill.className = 'meter-fill ' + (['success','success_with_errors','failed'].includes(snap.status) ? snap.status : '');
+  document.getElementById('meter-caption-left').textContent =
+    `${snap.total_data_processed.toLocaleString()} / ${snap.total_data.toLocaleString()} rows`;
+  // Avoid rounding up to a misleading "100.0%" when rows are still
+  // outstanding (e.g. 9998/10000 rounds to 100.0 at 1 decimal place).
+  let pctLabel = pct.toFixed(1);
+  if (pctLabel === '100.0' && snap.total_data_processed < snap.total_data) pctLabel = '99.9';
+  document.getElementById('meter-caption-right').textContent = pctLabel + '%';
+
+  renderTimeline(snap.phases || []);
+
+  document.getElementById('hero-duration').textContent = fmtDuration(snap.total_seconds);
+  document.getElementById('hero-throughput').textContent = snap.rows_per_sec ? snap.rows_per_sec.toFixed(1) : '—';
+
+  const countsGrid = document.getElementById('counts-grid');
+  countsGrid.innerHTML = '';
+  [
+    ['City rate headers', snap.city_rate_headers],
+    ['City rate detail', snap.city_rate_detail],
+    ['District rate headers', snap.district_rate_headers],
+    ['District rate detail', snap.district_rate_detail],
+    ['Errors', snap.error_count],
+  ].forEach(([label, value]) => {
+    const tile = document.createElement('div');
+    tile.className = 'stat-tile';
+    tile.innerHTML = `<div class="value">${(value ?? 0).toLocaleString()}</div><div class="label">${label}</div>`;
+    countsGrid.appendChild(tile);
+  });
+
+  const errSection = document.getElementById('errors-section');
+  if (snap.errors && snap.errors.length) {
+    errSection.style.display = '';
+    document.getElementById('error-count-hint').textContent = `(showing ${Math.min(snap.errors.length, 50)} of ${snap.error_count})`;
+    const body = document.getElementById('errors-body');
+    body.innerHTML = '';
+    snap.errors.slice(0, 50).forEach(e => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${e.sheet}</td><td>${e.row || ''}</td><td>${escapeHTML(e.error)}</td>`;
+      body.appendChild(tr);
+    });
+  } else {
+    errSection.style.display = 'none';
+  }
+}
+
+function renderTimeline(phases) {
+  const bar = document.getElementById('timeline-bar');
+  const legend = document.getElementById('timeline-legend');
+  bar.innerHTML = '';
+  legend.innerHTML = '';
+  const total = phases.reduce((s, p) => s + (p.duration_seconds || 0), 0) || 1;
+  phases.forEach((p, i) => {
+    const color = PHASE_COLORS[i % PHASE_COLORS.length];
+    const width = ((p.duration_seconds || 0) / total) * 100;
+    const seg = document.createElement('div');
+    seg.className = 'timeline-seg' + (p.running ? ' running' : '');
+    seg.style.width = width.toFixed(2) + '%';
+    seg.style.background = color;
+    seg.textContent = width > 12 ? p.name : '';
+    bar.appendChild(seg);
+
+    const item = document.createElement('div');
+    item.className = 'timeline-legend-item';
+    item.innerHTML = `<span class="legend-swatch" style="background:${color}"></span> ${p.name}: ${fmtDuration(p.duration_seconds)}${p.running ? ' (running)' : ''}`;
+    legend.appendChild(item);
+  });
+}
+
+function escapeHTML(s) {
+  const d = document.createElement('div');
+  d.textContent = s;
+  return d.innerHTML;
+}
+
+async function loadHistory() {
+  const res = await fetch('/api/jobs');
+  const list = await res.json();
+  const body = document.getElementById('history-body');
+  const empty = document.getElementById('history-empty');
+  body.innerHTML = '';
+  if (!list || list.length === 0) {
+    empty.style.display = '';
+    return;
+  }
+  empty.style.display = 'none';
+  list.slice().reverse().forEach(snap => {
+    const tr = document.createElement('tr');
+    tr.className = 'history-row';
+    tr.innerHTML = `
+      <td>${snap.engine}</td>
+      <td>${escapeHTML(snap.version_name || '')}</td>
+      <td><span class="badge ${snap.status}">${STATUS_LABEL[snap.status] || snap.status}</span></td>
+      <td class="num">${(snap.total_data || 0).toLocaleString()}</td>
+      <td class="num">${fmtDuration(snap.total_seconds)}</td>
+      <td class="num">${snap.rows_per_sec ? snap.rows_per_sec.toFixed(1) : '—'}</td>`;
+    tr.addEventListener('click', () => {
+      document.getElementById('progress-card').style.display = '';
+      document.getElementById('job-id-label').textContent = snap.id;
+      renderJob(snap);
+      document.getElementById('progress-card').scrollIntoView({behavior: 'smooth'});
+    });
+    body.appendChild(tr);
+  });
+}
+
+refreshSetupStatus();
+loadHistory();
+</script>
